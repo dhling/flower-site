@@ -25,9 +25,7 @@ function parseCSV(text) {
   let cell = '';
   let inQuotes = false;
 
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-
+  for (let char of text) {
     if (char === '"') {
       inQuotes = !inQuotes;
     } else if (char === ',' && !inQuotes) {
@@ -45,12 +43,14 @@ function parseCSV(text) {
     }
   }
 
-  if (cell) current.push(cell);
-  if (current.length) rows.push(current);
+  // ✅关键补充（没有这一行会出问题）
+  if (cell || current.length) {
+    current.push(cell);
+    rows.push(current);
+  }
 
   return rows;
 }
-
 // ================================
 // 🔄 加载数据
 // ================================
