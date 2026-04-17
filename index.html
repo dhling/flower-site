@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>冬雪渐漫工会查询系统（在线版）</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+</head>
+<body class="bg-gray-50">
+<div id="app"></div>
+
+<script>
+// ================================
+// 🔗 Google Sheets 数据源（你的）
+// ================================
+const DATA_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRgWcFQPvsbi5peiPQg0dRgE3UCnY6FmUTyeZg61A3eBXUl1A5FL2Grha-V5j5wVfx_iBfvh-Y_uzB6/pub?output=csv";
+
+// ================================
+// 🔄 安全CSV解析（关键修复点）
+// ================================
+function parseCSV(text) {
+  const rows = [];
+  let current = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+
+    if (char === '"') {
+      inQuotes = !inQuotes;
+    } else if (char === ',' && !inQuotes) {
+      current.push(cell);
+      cell = '';
+    } else if ((char === '\n' || char === '\r') && !inQuotes) {
+      if (cell || current.length) {
+        current.push(cell);
+        rows.push(current);
+        current = [];
+        cell = '';
+      }
+    } else {
+      cell += char;
+    }
+  }
+
+  if (cell) current.push(cell);
+  if (current.length) rows.push(current);
+
+  return rows;
+}
+
+// ================================
+// 🔄 加载数据
+// ================================
+async function loadFlowerData() {
+  const res = await fetch(DATA_URL);
+  const text = await res.text();
+
+  const rows = parseCSV(text);
+  const headers = rows[0].map(h => h.trim());
+
+  return rows.slice(1).map(row => {
+    let obj = {};
+    headers.forEach((h, i) => obj[h] = row[i] || '');
+
+    return {
+      品级: obj["品级"] || "",
+      编号: Number(obj["编号"]) || 0,
+      花名: obj["花名"] || "",
+      是否解锁: "已解锁",
+      获取途径: obj["获取途径"] || "",
+      拥有者: obj["拥有者"]
+        ? obj["拥有者"].split(/[，,]/).map(x => x.trim()).filter(Boolean)
+        : [],
+      备注: obj["备注"] || "",
+      图片: ""
+    };
+  });
+}
+
+// ================================
+// 全局状态
+// ================================
+let allData = [];
+let filterState = { grade:'', flowerName:'', owner:'', getWay:'' };
+
+// ================================
+// 初始化
+// ================================
+async function init() {
+  document.getElementById('app').innerHTML = `<div class="p-10 text-center">加载中...</div>`;
+  try {
+    allData = await loadFlowerData();
+    render();
+  } catch (e) {
+    document.getElementById('app').innerHTML = `<div class="p-10 text-center text-red-500">数据加载失败</div>`;
+    console.error(e);
+  }
+}
+
+// ================================
+// 筛选逻辑
+// ================================
+function applyFilters(data) {
+  return data.filter(item => {
+    if (filterState.grade && item.品级 !== filterState.grade) return false;
+    if (filterState.flowerName && !item.花名.includes(filterState.flowerName)) return false;
+    if (filterState.owner && !item.拥有者.some(o => o.includes(filterState.owner))) return false;
+    if (filterState.getWay && item.获取途径 !== filterState.getWay) return false;
+    return true;
+  });
+}
+
+// ================================
+// 渲染页面
+// ================================
+function render() {
+  const getWays = [...new Set(allData.map(x => x.获取途径).filter(Boolean))];
+  const grades = ["凡花","普花","珍花","华花","仙花"];
+
+  document.getElementById('app').innerHTML = `
+  <div class="max-w-6xl mx-auto p-4">
+    <h1 class="text-xl font-bold mb-4">❄️ 冬雪渐漫工会查询系统（在线版）</h1>
+
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4">
+      <select id="gradeFilter" class="p-2 border rounded">
+        <option value="">全部品级</option>
+        ${grades.map(g => `<option value="${g}">${g}</option>`).join('')}
+      </select>
+
+      <input id="nameSearch" placeholder="搜索花名" class="p-2 border rounded">
+
+      <input id="ownerSearch" placeholder="搜索拥有者" class="p-2 border rounded">
+
+      <select id="wayFilter" class="p-2 border rounded">
+        <option value="">全部途径</option>
+        ${getWays.map(w => `<option value="${w}">${w}</option>`).join('')}
+      </select>
+    </div>
+
+    <div id="list" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+  </div>
+  `;
+
+  bindEvents();
+  renderList();
+}
+
+// ================================
+// 事件绑定
+// ================================
+function bindEvents() {
+  document.getElementById('gradeFilter').onchange = e => {
+    filterState.grade = e.target.value;
+    renderList();
+  };
+
+  document.getElementById('nameSearch').oninput = e => {
+    filterState.flowerName = e.target.value;
+    renderList();
+  };
+
+  document.getElementById('ownerSearch').oninput = e => {
+    filterState.owner = e.target.value.trim();
+    renderList();
+  };
+
+  document.getElementById('wayFilter').onchange = e => {
+    filterState.getWay = e.target.value;
+    renderList();
+  };
+}
+
+// ================================
+// 渲染列表
+// ================================
+function renderList() {
+  const data = applyFilters(allData);
+
+  let html = '';
+
+  if (data.length === 0) {
+    html = '<div class="col-span-full text-center p-6 bg-white rounded shadow">暂无数据</div>';
+  } else {
+    data.forEach(item => {
+      html += `
+      <div class="bg-white p-4 rounded shadow">
+        <div class="font-bold">${item.编号} ${item.花名}</div>
+        <div class="text-sm text-gray-600">品级：${item.品级}</div>
+        <div class="text-sm text-gray-600">拥有者：${item.拥有者.join('、') || '无'}</div>
+        <div class="text-sm text-gray-600">获取途径：${item.获取途径}</div>
+        <div class="text-blue-600 text-sm mt-1">备注：${item.备注 || '无'}</div>
+      </div>
+      `;
+    });
+  }
+
+  document.getElementById('list').innerHTML = html;
+}
+
+// 启动
+init();
+</script>
+</body>
+</html>
